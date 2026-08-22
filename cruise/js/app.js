@@ -205,6 +205,8 @@ const App = (function () {
           '<span class="check-body">' +
             '<span class="check-title">Hit protein (~' + PLAN.TARGETS.protein + 'g)</span>' +
             '<span class="check-sub">The one number worth defending every single day, Friday included.</span>' +
+            '<span class="check-meta">' + Store.dayTotals(d.date).p + 'g logged so far — ' +
+              '<a href="#" data-goto="eat">log what you ate</a></span>' +
           '</span>' +
         '</button>' +
       '</div>' +
@@ -363,6 +365,7 @@ const App = (function () {
 
     $('#view-eat').innerHTML =
       dayNav() +
+      logCard(d) +
 
       '<div class="card">' +
         '<div class="eyebrow">Menu ' + d.menu + ' · ' + esc(menu.weekday || d.weekdayShort) + '</div>' +
@@ -651,6 +654,312 @@ const App = (function () {
   }
 
   /* ============================================================
+     Food log
+     ============================================================ */
+  function logCard(d) {
+    const entries = Store.log(d.date);
+    const tot = Store.dayTotals(d.date);
+    const target = PLAN.TARGETS.protein;
+    const pct = Math.min(1, tot.p / target);
+    const C = 2 * Math.PI * 40;
+    const calTarget = PLAN.MENUS[d.menu].friday ? PLAN.TARGETS.caloriesFriday : PLAN.TARGETS.calories;
+
+    const rows = entries.length
+      ? entries.slice().sort((a, b) => a.ts - b.ts).map(i =>
+          '<div class="logitem">' +
+            '<div class="logitem-body">' +
+              '<div class="logitem-name">' + esc(i.name) + '</div>' +
+              '<div class="logitem-sub">' + esc(fmtQty(i)) + ' · ' + i.cal + ' cal · ' + i.f + 'f / ' + i.c + 'c</div>' +
+            '</div>' +
+            '<div class="logitem-p">' + i.p + 'g</div>' +
+            '<button class="logitem-del" data-action="del-log" data-uid="' + esc(i.uid) + '" aria-label="Remove ' + esc(i.name) + '">✕</button>' +
+          '</div>').join('')
+      : '<div class="log-empty">Nothing logged yet. Add what you actually ate — it does not have to match the plan.</div>';
+
+    const planned = PLAN.menuItems(d.menu).map((it, i) => {
+      const already = entries.some(e => e.src === 'plan' && e.slot === i);
+      return '<button class="chip chip-plan' + (already ? ' is-logged' : '') + '" data-action="log-planned" data-i="' + i + '">' +
+        (already ? '✓ ' : '+ ') + esc(it.slot) + '</button>';
+    }).join('');
+
+    return '<div class="card">' +
+      '<div class="card-head"><h2>What you actually ate</h2>' +
+        (entries.length ? '<button class="btn btn-sm btn-ghost" data-action="clear-log">Clear</button>' : '') +
+      '</div>' +
+
+      '<div class="logsum">' +
+        '<div class="ring">' +
+          '<svg viewBox="0 0 92 92" aria-hidden="true">' +
+            '<circle class="ring-track" cx="46" cy="46" r="40"></circle>' +
+            '<circle class="ring-fill' + (tot.p >= target ? ' over' : '') + '" cx="46" cy="46" r="40" ' +
+              'stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - pct)).toFixed(1) + '"></circle>' +
+          '</svg>' +
+          '<div class="ring-center"><div class="ring-num">' + Math.round(tot.p) + '</div>' +
+          '<div class="ring-lbl">of ' + target + 'g</div></div>' +
+        '</div>' +
+        '<div class="logsum-rest">' +
+          '<div class="logsum-line"><span class="muted">Protein</span><span>' + tot.p + ' / ' + target + ' g</span></div>' +
+          '<div class="logsum-line"><span class="muted">Calories</span><span>' + tot.cal.toLocaleString() + ' / ~' + calTarget.toLocaleString() + '</span></div>' +
+          '<div class="logsum-line"><span class="muted">Fat / Carb</span><span>' + tot.f + 'g / ' + tot.c + 'g</span></div>' +
+        '</div>' +
+      '</div>' +
+
+      '<div class="sep"></div>' +
+      '<div class="eyebrow">Log the planned meals</div>' +
+      '<div class="chips" style="margin-bottom:14px">' + planned + '</div>' +
+
+      '<button class="btn btn-primary btn-block" data-action="add-food">+  Add anything else</button>' +
+
+      '<div class="sep"></div>' +
+      rows +
+    '</div>';
+  }
+
+  function fmtQty(i) {
+    const q = Math.round(i.qty * 100) / 100;
+    return q + ' ' + plural(i.unit, q);
+  }
+
+  /* "6 oz" and "12 oz" both read fine; "2 cups" needs the s. */
+  const NO_PLURAL = /^(oz|g|kg|ml|\d)/;
+  function plural(unit, q) {
+    if (q === 1 || NO_PLURAL.test(unit)) return unit;
+    return unit + 's';
+  }
+
+  /* ============================================================
+     Food picker sheet
+     ============================================================ */
+  const Sheet = {
+    mode: null,
+    ctx: {},
+
+    open(mode, ctx) {
+      this.mode = mode;
+      this.ctx = ctx || {};
+      $('#sheetBackdrop').hidden = false;
+      document.body.style.overflow = 'hidden';
+      this.render();
+    },
+
+    close() {
+      Scanner.stop();
+      this.mode = null;
+      this.ctx = {};
+      $('#sheetBackdrop').hidden = true;
+      document.body.style.overflow = '';
+      refresh();
+    },
+
+    back() {
+      Scanner.stop();
+      this.open('search');
+    },
+
+    render() {
+      const body = $('#sheetBody');
+      $('#sheetBack').hidden = (this.mode === 'search');
+      $('#sheetTitle').textContent = {
+        search: 'Add food', qty: 'How much?', scan: 'Scan a barcode',
+        barcodeqty: 'How much?', custom: 'Custom item'
+      }[this.mode] || 'Add food';
+
+      if (this.mode === 'search')     return this.renderSearch(body);
+      if (this.mode === 'qty')        return this.renderQty(body);
+      if (this.mode === 'scan')       return this.renderScan(body);
+      if (this.mode === 'barcodeqty') return this.renderBarcodeQty(body);
+      if (this.mode === 'custom')     return this.renderCustom(body);
+    },
+
+    renderSearch(body) {
+      const recents = Store.recentFoods(8).filter(r => Store.findFood(r.foodId));
+      const customs = Store.customFoods();
+
+      body.innerHTML =
+        '<input type="text" id="foodSearch" placeholder="Search foods — chicken, yogurt, pizza…" autocomplete="off">' +
+        '<div class="btn-row" style="margin:12px 0">' +
+          '<button class="btn btn-sm" data-action="open-scan">Scan barcode</button>' +
+          '<button class="btn btn-sm" data-action="open-custom">Custom item</button>' +
+        '</div>' +
+        (recents.length
+          ? '<div class="eyebrow">Recent</div><div class="chips" style="margin-bottom:14px">' +
+            recents.map(r => '<button class="chip" data-action="pick-food" data-id="' + esc(r.foodId) + '">' +
+              esc(r.name) + '</button>').join('') + '</div>'
+          : '') +
+        (customs.length
+          ? '<div class="eyebrow">Your items</div><div class="chips" style="margin-bottom:14px">' +
+            customs.map(f => '<button class="chip" data-action="pick-food" data-id="' + esc(f.id) + '">' +
+              esc(f.name) + '</button>').join('') + '</div>'
+          : '') +
+        '<div id="foodResults"></div>';
+
+      const input = $('#foodSearch');
+      const results = $('#foodResults');
+      const draw = () => {
+        const q = input.value.trim();
+        if (!q) { results.innerHTML = ''; return; }
+        const hits = FOODS.search(q).concat(
+          Store.customFoods().filter(f => f.name.toLowerCase().includes(q.toLowerCase()))
+        );
+        results.innerHTML = hits.length
+          ? '<div class="eyebrow">Results</div>' + hits.map(f => foodRow(f)).join('')
+          : '<div class="sheet-hint">Nothing matched “' + esc(q) + '”.<br>' +
+            'Try a barcode, or add it as a custom item.</div>';
+      };
+      input.addEventListener('input', draw);
+      setTimeout(() => input.focus(), 60);
+    },
+
+    renderQty(body) {
+      const f = this.ctx.food;
+      const qty = this.ctx.qty;
+      const m = FOODS.scale(f, qty);
+      body.innerHTML =
+        '<div class="qty-head">' +
+          '<div class="qty-name">' + esc(f.name) + '</div>' +
+          '<div class="qty-serving">per ' + esc(f.serving) + ': ' + f.cal + ' cal · ' + f.p + 'g protein</div>' +
+        '</div>' +
+        '<div class="qty-control">' +
+          '<button class="qty-btn" data-action="qty-down">−</button>' +
+          '<input type="number" class="qty-input" id="qtyInput" value="' + qty + '" step="' + f.step + '" min="0" inputmode="decimal">' +
+          '<button class="qty-btn" data-action="qty-up">+</button>' +
+        '</div>' +
+        '<div class="center qty-serving" style="margin:-8px 0 4px">' + esc(plural(f.serving, qty)) + '</div>' +
+        '<div class="qty-macros">' + macroRow({ cal: m.cal, protein: m.p, fat: m.f, carb: m.c }) + '</div>' +
+        '<button class="btn btn-primary btn-block" data-action="confirm-qty">Add to today</button>';
+
+      const inp = $('#qtyInput');
+      inp.addEventListener('input', () => {
+        const v = parseFloat(inp.value);
+        if (isFinite(v) && v >= 0) { this.ctx.qty = v; this.renderQtyMacros(); }
+      });
+    },
+
+    renderQtyMacros() {
+      const f = this.ctx.food, m = FOODS.scale(f, this.ctx.qty);
+      const el = $('.qty-macros');
+      if (el) el.innerHTML = macroRow({ cal: m.cal, protein: m.p, fat: m.f, carb: m.c });
+    },
+
+    async renderScan(body) {
+      body.innerHTML =
+        '<div class="scan-frame"><video id="scanVideo" playsinline muted></video><div class="scan-reticle"></div></div>' +
+        '<div class="scan-status" id="scanStatus">Point the camera at the barcode…</div>' +
+        '<div class="sep"></div>' +
+        '<label class="field"><span>Or type the number printed under the barcode</span>' +
+          '<input type="text" id="manualCode" inputmode="numeric" placeholder="0123456789012"></label>' +
+        '<button class="btn btn-block" data-action="lookup-manual">Look it up</button>' +
+        '<p class="fine" style="margin-top:12px">Barcodes are looked up in Open Food Facts, a free public database. ' +
+        'The number is sent to them; nothing else about you is. Results are saved locally so a rescan works offline.</p>';
+
+      Scanner.start(
+        $('#scanVideo'),
+        code => this.lookupCode(code),
+        err => { const el = $('#scanStatus'); if (el) { el.textContent = err; el.classList.add('scan-err'); } }
+      );
+    },
+
+    async lookupCode(code) {
+      const st = $('#scanStatus');
+      if (st) { st.classList.remove('scan-err'); st.textContent = 'Looking up ' + code + '…'; }
+      Scanner.stop();
+      try {
+        const res = await Scanner.lookup(code);
+        if (!res.product) return this.lookupFailed(
+          'That barcode is not in the database — plenty of products are missing from it.');
+        this.open('barcodeqty', { product: res.product, grams: res.product.servingG || 100 });
+      } catch (e) {
+        this.lookupFailed('Could not reach the food database (' + (e.message || 'no connection') + ').');
+      }
+    },
+
+    /* Every dead end offers the way forward rather than just the bad news. */
+    lookupFailed(why) {
+      const st = $('#scanStatus');
+      if (!st) return;
+      st.classList.add('scan-err');
+      st.innerHTML = esc(why);
+      const foot = document.createElement('div');
+      foot.style.marginTop = '12px';
+      foot.innerHTML = '<button class="btn btn-primary btn-block" data-action="open-custom">' +
+        'Enter it by hand instead</button>';
+      st.appendChild(foot);
+    },
+
+    renderBarcodeQty(body) {
+      const pr = this.ctx.product;
+      const g = this.ctx.grams;
+      const e = Scanner.toEntry(pr, g);
+      body.innerHTML =
+        '<div class="qty-head">' +
+          '<div class="qty-name">' + esc(pr.name) + '</div>' +
+          '<div class="qty-serving">' + (pr.brand ? esc(pr.brand) + ' · ' : '') +
+            'per 100g: ' + Math.round(pr.per100.cal || 0) + ' cal · ' + (pr.per100.p || 0) + 'g protein' +
+            (pr.servingText ? '<br>label serving: ' + esc(pr.servingText) : '') + '</div>' +
+        '</div>' +
+        '<div class="qty-control">' +
+          '<button class="qty-btn" data-action="g-down">−</button>' +
+          '<input type="number" class="qty-input" id="gramInput" value="' + g + '" step="5" min="0" inputmode="numeric">' +
+          '<button class="qty-btn" data-action="g-up">+</button>' +
+        '</div>' +
+        '<div class="center qty-serving" style="margin:-8px 0 4px">grams</div>' +
+        '<div class="qty-macros">' + macroRow({ cal: e.cal, protein: e.p, fat: e.f, carb: e.c }) + '</div>' +
+        '<button class="btn btn-primary btn-block" data-action="confirm-barcode">Add to today</button>' +
+        '<p class="fine" style="margin-top:10px">Values come from the product label as submitted to Open Food Facts. ' +
+        'Worth a sanity check against the package.</p>';
+
+      const inp = $('#gramInput');
+      inp.addEventListener('input', () => {
+        const v = parseFloat(inp.value);
+        if (isFinite(v) && v >= 0) {
+          this.ctx.grams = v;
+          const ne = Scanner.toEntry(pr, v);
+          const el = $('.qty-macros');
+          if (el) el.innerHTML = macroRow({ cal: ne.cal, protein: ne.p, fat: ne.f, carb: ne.c });
+        }
+      });
+    },
+
+    renderCustom(body) {
+      body.innerHTML =
+        '<p class="fine">Only protein really has to be right — the rest can stay blank if you do not know it.</p>' +
+        '<label class="field"><span>Name</span><input type="text" id="cName" placeholder="Leftover chili"></label>' +
+        '<label class="field"><span>Serving name</span><input type="text" id="cServing" placeholder="bowl" value="serving"></label>' +
+        '<div class="grid-2">' +
+          '<label class="field"><span>Protein (g)</span><input type="number" id="cP" step="0.1" min="0" placeholder="30"></label>' +
+          '<label class="field"><span>Calories</span><input type="number" id="cCal" step="1" min="0" placeholder="400"></label>' +
+        '</div>' +
+        '<div class="grid-2">' +
+          '<label class="field"><span>Fat (g)</span><input type="number" id="cF" step="0.1" min="0" placeholder="0"></label>' +
+          '<label class="field"><span>Carbs (g)</span><input type="number" id="cC" step="0.1" min="0" placeholder="0"></label>' +
+        '</div>' +
+        '<label class="switch" style="border:0;padding:4px 0 12px">' +
+          '<span><span class="switch-lbl">Save for reuse</span>' +
+          '<span class="switch-sub">Keeps it in Your items for next time.</span></span>' +
+          '<input type="checkbox" id="cSave" checked style="width:auto">' +
+        '</label>' +
+        '<button class="btn btn-primary btn-block" data-action="save-custom">Add to today</button>';
+      setTimeout(() => $('#cName').focus(), 60);
+    }
+  };
+
+  function foodRow(f) {
+    return '<button class="food-row" data-action="pick-food" data-id="' + esc(f.id) + '">' +
+      '<span class="food-row-body">' +
+        '<span class="food-row-name">' + esc(f.name) + '</span>' +
+        '<span class="food-row-sub">per ' + esc(f.serving) + ' · ' + f.cal + ' cal</span>' +
+      '</span>' +
+      '<span class="food-row-p">' + f.p + 'g</span>' +
+    '</button>';
+  }
+
+  /* His plan portion for meat is 6oz, so start there rather than at 1. */
+  function defaultQty(f) {
+    if (f.serving === 'oz' && /protein/.test(f.tags || '')) return 6;
+    return 1;
+  }
+
+  /* ============================================================
      Workout runner
      ============================================================ */
   const runner = {
@@ -790,6 +1099,124 @@ const App = (function () {
           go('today');
           break;
 
+        /* ---- food log ---- */
+        case 'add-food': Sheet.open('search'); break;
+        case 'open-scan': Sheet.open('scan'); break;
+        case 'open-custom': Sheet.open('custom'); break;
+
+        case 'pick-food': {
+          const f = Store.findFood(el.dataset.id);
+          if (!f) { toast('That food is no longer saved'); break; }
+          Sheet.open('qty', { food: f, qty: defaultQty(f) });
+          break;
+        }
+
+        case 'qty-down': {
+          const f = Sheet.ctx.food;
+          Sheet.ctx.qty = Math.max(0, Math.round((Sheet.ctx.qty - f.step) * 100) / 100);
+          Sheet.render();
+          break;
+        }
+        case 'qty-up': {
+          const f = Sheet.ctx.food;
+          Sheet.ctx.qty = Math.round((Sheet.ctx.qty + f.step) * 100) / 100;
+          Sheet.render();
+          break;
+        }
+
+        case 'confirm-qty': {
+          const f = Sheet.ctx.food, q = Sheet.ctx.qty;
+          if (!(q > 0)) { toast('Set a quantity above zero'); break; }
+          const m = FOODS.scale(f, q);
+          Store.addLogItem(d.date, {
+            name: f.name, qty: q, unit: f.serving,
+            cal: m.cal, p: m.p, f: m.f, c: m.c,
+            src: f.custom ? 'custom' : 'lib', foodId: f.id
+          });
+          toast('+' + m.p + 'g protein');
+          Sheet.close();
+          break;
+        }
+
+        case 'g-down': Sheet.ctx.grams = Math.max(0, Sheet.ctx.grams - 5); Sheet.render(); break;
+        case 'g-up':   Sheet.ctx.grams = Sheet.ctx.grams + 5; Sheet.render(); break;
+
+        case 'confirm-barcode': {
+          const g = Sheet.ctx.grams;
+          if (!(g > 0)) { toast('Set an amount above zero'); break; }
+          const entry = Scanner.toEntry(Sheet.ctx.product, g);
+          Store.addLogItem(d.date, entry);
+          toast('+' + entry.p + 'g protein');
+          Sheet.close();
+          break;
+        }
+
+        case 'lookup-manual': {
+          const code = ($('#manualCode').value || '').trim().replace(/\s/g, '');
+          if (!/^\d{6,14}$/.test(code)) { toast('Enter the 8–13 digit number'); break; }
+          Sheet.lookupCode(code);
+          break;
+        }
+
+        case 'save-custom': {
+          const name = ($('#cName').value || '').trim();
+          const p = parseFloat($('#cP').value) || 0;
+          if (!name) { toast('Give it a name'); break; }
+          const food = {
+            name: name,
+            serving: ($('#cServing').value || 'serving').trim(),
+            cal: Math.round(parseFloat($('#cCal').value) || 0),
+            p: p,
+            f: parseFloat($('#cF').value) || 0,
+            c: parseFloat($('#cC').value) || 0,
+            step: 1, tags: 'custom'
+          };
+          const saved = $('#cSave').checked ? Store.addCustomFood(food) : Object.assign({ id: 'once:' + Date.now() }, food);
+          Store.addLogItem(d.date, {
+            name: saved.name, qty: 1, unit: saved.serving,
+            cal: saved.cal, p: saved.p, f: saved.f, c: saved.c,
+            src: 'custom', foodId: $('#cSave').checked ? saved.id : null
+          });
+          toast('+' + saved.p + 'g protein');
+          Sheet.close();
+          break;
+        }
+
+        case 'log-planned': {
+          const i = Number(el.dataset.i);
+          const item = PLAN.menuItems(d.menu)[i];
+          const existing = Store.log(d.date).find(e => e.src === 'plan' && e.slot === i);
+          if (existing) {
+            Store.removeLogItem(d.date, existing.uid);
+            if (Store.day(d.date).meals[i]) Store.toggleMeal(d.date, i);
+          } else {
+            Store.addLogItem(d.date, {
+              /* Short label — the full menu is right below on this tab. */
+              name: item.slot + ' as planned', qty: 1, unit: 'serving',
+              cal: item.cal, p: item.protein, f: item.fat, c: item.carb,
+              src: 'plan', slot: i, foodId: 'plan:' + d.menu + ':' + i
+            });
+            if (!Store.day(d.date).meals[i]) Store.toggleMeal(d.date, i);
+          }
+          refresh();
+          break;
+        }
+
+        case 'del-log': {
+          const u = el.dataset.uid;
+          const entry = Store.log(d.date).find(e => e.uid === u);
+          Store.removeLogItem(d.date, u);
+          if (entry && entry.src === 'plan' && Store.day(d.date).meals[entry.slot]) {
+            Store.toggleMeal(d.date, entry.slot);
+          }
+          refresh();
+          break;
+        }
+
+        case 'clear-log':
+          if (confirm('Remove everything logged for this day?')) { Store.clearLog(d.date); refresh(); }
+          break;
+
         case 'del-weight': Store.removeWeight(el.dataset.date); refresh(); break;
         case 'export': doExport(); break;
         case 'import': $('#importFile').click(); break;
@@ -799,6 +1226,12 @@ const App = (function () {
           }
           break;
       }
+    });
+
+    $('#sheetClose').addEventListener('click', () => Sheet.close());
+    $('#sheetBack').addEventListener('click', () => Sheet.back());
+    $('#sheetBackdrop').addEventListener('click', e => {
+      if (e.target === $('#sheetBackdrop')) Sheet.close();
     });
 
     $('#runnerClose').addEventListener('click', () => runner.close());
@@ -811,6 +1244,10 @@ const App = (function () {
     });
 
     document.addEventListener('keydown', e => {
+      if (!$('#sheetBackdrop').hidden) {
+        if (e.key === 'Escape') Sheet.close();
+        return;
+      }
       if ($('#runner').hidden) return;
       if (e.key === ' ') { e.preventDefault(); Timer.toggle(); }
       if (e.key === 'ArrowRight') Timer.next(false);
