@@ -16,12 +16,14 @@ const Store = (function () {
       cooldown: true,
       keepAwake: true
     },
-    days: {},      // iso -> { workout, meals[4], water, protein, notes }
-    weights: [],   // [{ date: iso, lbs: number }]
-    grocery: {}    // week number -> { itemKey: true }
+    days: {},        // iso -> { workout, meals[4], water, protein, notes, log[] }
+    weights: [],     // [{ date: iso, lbs: number }]
+    grocery: {},     // week number -> { itemKey: true }
+    customFoods: [], // foods you saved yourself
+    barcodes: {}     // barcode -> looked-up product, so a rescan works offline
   };
 
-  const BLANK_DAY = () => ({ workout: false, meals: [false, false, false, false], water: 0, protein: false, notes: '' });
+  const BLANK_DAY = () => ({ workout: false, meals: [false, false, false, false], water: 0, protein: false, notes: '', log: [] });
 
   let state = load();
   const listeners = [];
@@ -36,6 +38,8 @@ const Store = (function () {
       merged.days = parsed.days || {};
       merged.weights = parsed.weights || [];
       merged.grocery = parsed.grocery || {};
+      merged.customFoods = parsed.customFoods || [];
+      merged.barcodes = parsed.barcodes || {};
       return merged;
     } catch (e) {
       console.warn('Could not read saved data, starting fresh.', e);
@@ -58,6 +62,8 @@ const Store = (function () {
     if (!state.days[iso]) state.days[iso] = BLANK_DAY();
     const d = state.days[iso];
     if (!Array.isArray(d.meals) || d.meals.length !== 4) d.meals = [false, false, false, false];
+    if (!Array.isArray(d.log)) d.log = [];
+    d.log.forEach(x => { if (!x.uid) x.uid = uid(); });
     return d;
   }
   function peekDay(iso) { return state.days[iso] || null; }
@@ -71,6 +77,89 @@ const Store = (function () {
   function toggleProtein(iso)  { const d = day(iso); d.protein = !d.protein; persist(); return d.protein; }
   function setWater(iso, n)    { const d = day(iso); d.water = Math.max(0, Math.min(16, n)); persist(); return d.water; }
   function setNotes(iso, t)    { const d = day(iso); d.notes = t; persist(); }
+
+  /* ---------- food log ---------- */
+  function log(iso) { return day(iso).log; }
+
+  /* Entries need an id of their own: two things logged in the same
+     millisecond would share a timestamp, and deleting one would take
+     both. ts stays, but only for ordering. */
+  let uidSeq = 0;
+  function uid() {
+    uidSeq++;
+    return Date.now().toString(36) + '-' + uidSeq.toString(36) +
+      '-' + Math.random().toString(36).slice(2, 6);
+  }
+
+  function addLogItem(iso, item) {
+    const d = day(iso);
+    d.log.push(Object.assign({ uid: uid(), ts: Date.now() }, item));
+    autoTickProtein(iso);
+    persist();
+  }
+
+  function removeLogItem(iso, uidToDrop) {
+    const d = day(iso);
+    d.log = d.log.filter(x => x.uid !== uidToDrop);
+    persist();
+  }
+
+  function clearLog(iso) { day(iso).log = []; persist(); }
+
+  function dayTotals(iso) {
+    const r1 = n => Math.round(n * 10) / 10;
+    const t = day(iso).log.reduce((a, i) => ({
+      cal: a.cal + (i.cal || 0), p: a.p + (i.p || 0),
+      f: a.f + (i.f || 0),       c: a.c + (i.c || 0)
+    }), { cal: 0, p: 0, f: 0, c: 0 });
+    return { cal: Math.round(t.cal), p: r1(t.p), f: r1(t.f), c: r1(t.c) };
+  }
+
+  /* One-way: hitting the target ticks the box, but never un-ticks a manual tick. */
+  function autoTickProtein(iso) {
+    const d = day(iso);
+    if (!d.protein && dayTotals(iso).p >= PLAN.TARGETS.protein) d.protein = true;
+  }
+
+  /* Foods logged most often, newest first among ties — the fast path for daily use. */
+  function recentFoods(limit) {
+    const seen = {};
+    Object.keys(state.days).forEach(iso => {
+      (state.days[iso].log || []).forEach(i => {
+        if (!i.foodId) return;
+        const s = seen[i.foodId] || (seen[i.foodId] = { foodId: i.foodId, name: i.name, count: 0, ts: 0, src: i.src });
+        s.count++;
+        if (i.ts > s.ts) s.ts = i.ts;
+      });
+    });
+    return Object.keys(seen).map(k => seen[k])
+      .sort((a, b) => b.count - a.count || b.ts - a.ts)
+      .slice(0, limit || 8);
+  }
+
+  /* ---------- custom foods ---------- */
+  function customFoods() { return state.customFoods.slice(); }
+
+  function addCustomFood(food) {
+    const f = Object.assign({}, food, { id: 'custom:' + Date.now(), custom: true });
+    state.customFoods.push(f);
+    persist();
+    return f;
+  }
+
+  function removeCustomFood(id) {
+    state.customFoods = state.customFoods.filter(f => f.id !== id);
+    persist();
+  }
+
+  function findFood(id) {
+    if (!id) return null;
+    return FOODS.byId(id) || state.customFoods.find(f => f.id === id) || null;
+  }
+
+  /* ---------- barcode cache ---------- */
+  function cachedBarcode(code) { return state.barcodes[code] || null; }
+  function cacheBarcode(code, product) { state.barcodes[code] = product; persist(); }
 
   /* ---------- weights ---------- */
   function weights() {
@@ -181,6 +270,8 @@ const Store = (function () {
     merged.days = parsed.days || {};
     merged.weights = parsed.weights || [];
     merged.grocery = parsed.grocery || {};
+    merged.customFoods = parsed.customFoods || [];
+    merged.barcodes = parsed.barcodes || {};
     state = merged;
     persist();
   }
@@ -189,6 +280,9 @@ const Store = (function () {
   return {
     onChange, day, peekDay, setDay,
     toggleWorkout, toggleMeal, toggleProtein, setWater, setNotes,
+    log, addLogItem, removeLogItem, clearLog, dayTotals, recentFoods,
+    customFoods, addCustomFood, removeCustomFood, findFood,
+    cachedBarcode, cacheBarcode,
     weights, addWeight, removeWeight,
     groceryWeek, toggleGrocery, clearGrocery,
     settings, setSetting,

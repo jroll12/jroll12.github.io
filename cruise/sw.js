@@ -1,12 +1,14 @@
 /* Offline shell. Bump CACHE when any asset changes. */
-const CACHE = 'cruise-prep-v1';
+const CACHE = 'cruise-prep-v2';
 const ASSETS = [
   './',
   'index.html',
   'css/app.css',
   'js/data.js',
+  'js/foods.js',
   'js/store.js',
   'js/timer.js',
+  'js/scanner.js',
   'js/app.js',
   'manifest.webmanifest',
   'icon.svg'

@@ -497,3 +497,127 @@ input:focus, textarea:focus, select:focus { outline: 2px solid rgba(45,212,191,.
   .rbtn, .runner-close, .runner-mute { background: rgba(16,26,46,.05); }
   .toggle::after { background: #fff; }
 }
+
+/* ============================================================
+   Food log + picker sheet
+   ============================================================ */
+
+/* ---------- log summary ---------- */
+.logsum { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ring { position: relative; width: 92px; height: 92px; flex: 0 0 auto; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring-track { fill: none; stroke: var(--line); stroke-width: 9; }
+.ring-fill { fill: none; stroke: var(--teal); stroke-width: 9; stroke-linecap: round; transition: stroke-dashoffset .45s ease; }
+.ring-fill.over { stroke: var(--ok); }
+.ring-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.ring-num { font-size: 20px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.ring-lbl { font-size: 9.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; margin-top: 2px; }
+.logsum-rest { flex: 1 1 150px; min-width: 0; }
+.logsum-line { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 3px 0; }
+.logsum-line span:last-child { font-variant-numeric: tabular-nums; font-weight: 650; }
+
+/* ---------- logged items ---------- */
+.logitem {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 0; border-bottom: 1px solid var(--line-soft);
+}
+.logitem:last-child { border-bottom: 0; }
+.logitem-body { flex: 1; min-width: 0; }
+.logitem-name { font-size: 13.5px; font-weight: 620; }
+.logitem-sub { font-size: 11.5px; color: var(--muted); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.logitem-p { font-size: 14px; font-weight: 750; color: var(--teal); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.logitem-del {
+  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 8px;
+  border: 1px solid var(--line-soft); background: transparent;
+  color: var(--faint); cursor: pointer; font-size: 12px;
+}
+.logitem-del:hover { color: var(--bad); border-color: rgba(248,113,113,.4); }
+.log-empty { font-size: 13px; color: var(--faint); padding: 14px 0; text-align: center; }
+
+/* ---------- chips ---------- */
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  padding: 7px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  background: var(--card-2); border: 1px solid var(--line); color: var(--text); cursor: pointer;
+}
+.chip:hover { border-color: var(--teal); }
+.chip-plan { background: rgba(45,212,191,.12); border-color: rgba(45,212,191,.4); }
+.chip.is-logged { opacity: .5; }
+
+/* ---------- sheet ---------- */
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 120;
+  background: rgba(4,8,18,.62);
+  backdrop-filter: blur(3px);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet-backdrop[hidden] { display: none; }
+.sheet {
+  width: 100%; max-width: 640px;
+  max-height: 90vh; display: flex; flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--line-soft); border-bottom: 0;
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -12px 40px rgba(0,0,0,.4);
+  padding-bottom: var(--safe-b);
+  animation: slideup .22s ease;
+}
+@keyframes slideup { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+.sheet-grab { width: 38px; height: 4px; border-radius: 999px; background: var(--line); margin: 9px auto 2px; }
+.sheet-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 14px 12px; border-bottom: 1px solid var(--line-soft);
+}
+.sheet-head h2 { flex: 1; margin: 0; font-size: 16px; }
+.sheet-back, .sheet-close {
+  width: 34px; height: 34px; border-radius: 10px; flex: 0 0 auto;
+  background: var(--card-2); border: 1px solid var(--line-soft);
+  color: var(--text); font-size: 15px; cursor: pointer;
+}
+.sheet-back[hidden] { display: none; }
+.sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px; }
+
+/* ---------- search results ---------- */
+.food-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 11px 12px; margin-bottom: 6px;
+  background: var(--card-2); border: 1px solid var(--line-soft);
+  border-radius: 11px; color: var(--text); cursor: pointer;
+}
+.food-row:hover { border-color: var(--teal); }
+.food-row-body { flex: 1; min-width: 0; }
+.food-row-name { display: block; font-size: 13.5px; font-weight: 620; }
+.food-row-sub { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.food-row-p { font-size: 14px; font-weight: 750; color: var(--teal); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sheet-hint { font-size: 12.5px; color: var(--faint); text-align: center; padding: 18px 10px; }
+
+/* ---------- quantity step ---------- */
+.qty-head { text-align: center; margin-bottom: 16px; }
+.qty-name { font-size: 17px; font-weight: 700; }
+.qty-serving { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.qty-control { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 18px 0; }
+.qty-btn {
+  width: 52px; height: 52px; border-radius: 15px;
+  background: var(--card-2); border: 1px solid var(--line);
+  color: var(--text); font-size: 24px; cursor: pointer;
+}
+.qty-btn:active { transform: scale(.95); }
+.qty-input {
+  width: 96px; text-align: center; font-size: 26px; font-weight: 750;
+  padding: 8px; font-variant-numeric: tabular-nums;
+}
+.qty-unit { font-size: 13px; color: var(--muted); min-width: 62px; }
+.qty-macros { margin: 16px 0; }
+
+/* ---------- scanner ---------- */
+.scan-frame {
+  position: relative; width: 100%; aspect-ratio: 4/3;
+  background: #000; border-radius: 14px; overflow: hidden; margin-bottom: 12px;
+}
+.scan-frame video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-reticle {
+  position: absolute; inset: 22% 12%; border: 2px solid var(--teal);
+  border-radius: 10px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.32);
+}
+.scan-status { font-size: 13px; color: var(--muted); text-align: center; margin-bottom: 12px; min-height: 1.4em; }
+.scan-err { color: var(--bad); }
