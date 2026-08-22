@@ -1,0 +1,15 @@
+{
+  "name": "Cruise Prep — 50-Day Plan",
+  "short_name": "Cruise Prep",
+  "description": "50-day core and fat loss plan: HIIT circuits, 16:8 nutrition, and progress tracking.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
