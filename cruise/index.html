@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cruise Prep — 50-Day Plan</title>
+  <meta name="description" content="50-day core and fat loss plan tracker. Aug 22 – Oct 10, 2026.">
+  <meta name="theme-color" content="#0b1120">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Cruise Prep">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9A%A2%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark">50</span>
+      <div>
+        <div class="brand-title">Cruise Prep</div>
+        <div class="brand-sub" id="brandSub">Core &amp; fat loss</div>
+      </div>
+    </div>
+    <div class="countdown" id="countdown"></div>
+  </div>
+  <div class="progressbar"><span id="planProgress"></span></div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button class="tab is-active" data-view="today"><span class="tab-ico">◎</span>Today</button>
+  <button class="tab" data-view="train"><span class="tab-ico">▲</span>Train</button>
+  <button class="tab" data-view="eat"><span class="tab-ico">◍</span>Eat</button>
+  <button class="tab" data-view="progress"><span class="tab-ico">▤</span>Progress</button>
+  <button class="tab" data-view="plan"><span class="tab-ico">☰</span>Plan</button>
+</nav>
+
+<main id="main">
+  <section class="view is-active" id="view-today"></section>
+  <section class="view" id="view-train"></section>
+  <section class="view" id="view-eat"></section>
+  <section class="view" id="view-progress"></section>
+  <section class="view" id="view-plan"></section>
+</main>
+
+<footer class="footer">
+  <p>Everything you log stays in this browser. Back it up from <a href="#" data-goto="progress">Progress → Data</a>.</p>
+  <p class="fine">General fitness information, not medical advice. Sharp pain means stop.</p>
+</footer>
+
+<!-- Full-screen workout runner -->
+<div class="runner" id="runner" hidden>
+  <div class="runner-head">
+    <button class="runner-close" id="runnerClose" aria-label="Close workout">✕</button>
+    <div class="runner-meta">
+      <div id="runnerTitle">Circuit</div>
+      <div id="runnerRound" class="runner-round"></div>
+    </div>
+    <button class="runner-mute" id="runnerMute" aria-label="Toggle sound">🔊</button>
+  </div>
+
+  <div class="runner-body">
+    <div class="dial">
+      <svg viewBox="0 0 240 240" aria-hidden="true">
+        <circle class="dial-track" cx="120" cy="120" r="108"></circle>
+        <circle class="dial-fill" id="dialFill" cx="120" cy="120" r="108"></circle>
+      </svg>
+      <div class="dial-center">
+        <div class="dial-time" id="dialTime">0:00</div>
+        <div class="dial-kind" id="dialKind">Ready</div>
+      </div>
+    </div>
+
+    <div class="runner-exercise" id="runnerExercise">—</div>
+    <div class="runner-cue" id="runnerCue"></div>
+    <div class="runner-next" id="runnerNext"></div>
+  </div>
+
+  <div class="runner-foot">
+    <div class="runner-total"><span id="runnerElapsed">0:00</span> elapsed · <span id="runnerLeft">0:00</span> left</div>
+    <div class="runner-controls">
+      <button class="rbtn" id="btnPrev" aria-label="Previous">⏮</button>
+      <button class="rbtn rbtn-main" id="btnPlay" aria-label="Pause or resume">⏸</button>
+      <button class="rbtn" id="btnNext" aria-label="Skip">⏭</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/timer.js"></script>
+<script src="js/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () { /* offline support is optional */ });
+    });
+  }
+</script>
+</body>
+</html>
